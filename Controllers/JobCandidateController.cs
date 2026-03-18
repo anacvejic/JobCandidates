@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.DotNet.Scaffolding.Shared.Messaging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 
 namespace JobCandidates.Controllers
 {
@@ -21,33 +22,65 @@ namespace JobCandidates.Controllers
         [HttpGet]
         public async Task<ActionResult<IEnumerable<Skill>>> GetSkill()
         {
-            return await dbContext.Skills.ToListAsync();
+            try
+            {
+                return await dbContext.Skills.ToListAsync();
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpPost("api/JobCandidate")]
-        public async Task<ActionResult<Candidate>> AddJobCandidate(AddJobCandidateDto addJobCandidateDto){
-            var jobCandidate = new Candidate() { 
-                Name = addJobCandidateDto.Name,
-                DateOfBirth = addJobCandidateDto.DateOfBirth,
-                ContactNumber = addJobCandidateDto.ContactNumber ,
-                Email = addJobCandidateDto.Email
-            };
-            await dbContext.AddAsync(jobCandidate);
-            dbContext.SaveChanges();
-            return Ok(new { Message = "User created successfully." });
+        public async Task<ActionResult<Candidate>> AddJobCandidate(AddJobCandidateDto addJobCandidateDto) {
+
+
+            try
+            {
+                var jobCandidate = new Candidate()
+                {
+                    Name = addJobCandidateDto.Name,
+                    DateOfBirth = addJobCandidateDto.DateOfBirth,
+                    ContactNumber = addJobCandidateDto.ContactNumber,
+                    Email = addJobCandidateDto.Email
+                };
+                if (jobCandidate != null && jobCandidate.Name != "string" && jobCandidate.Email != "string" && jobCandidate.ContactNumber != "string")
+                {
+                    await dbContext.AddAsync(jobCandidate);
+                    dbContext.SaveChanges();
+                    return Ok(new { Message = "User created successfully." });
+                }
+                return NotFound();
+
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+
         }
 
         [HttpDelete("api/JobCandidate/{id}")]
         public async Task<ActionResult> DelteSkillFromCandidate(int id)
         {
             var skillCandidate = await dbContext.CandidatesSkill.FindAsync(id);
-            if (skillCandidate is null)
+            try
             {
-                return NotFound("Skill Not found");
+                if (skillCandidate is null)
+                {
+                    return NotFound("Skill Not found");
+                }
+
+                dbContext.CandidatesSkill.Remove(skillCandidate);
+                await dbContext.SaveChangesAsync();
+                return Ok(new { Message = "The job candidate deleted!" });
             }
-            dbContext.CandidatesSkill.Remove(skillCandidate);
-            await dbContext.SaveChangesAsync();
-            return Ok(new { Message = "The job candidate deleted!" });
+            catch (ArgumentException ex) {
+                return BadRequest(ex.Message);
+            }
+
+
         }
 
 
@@ -55,11 +88,20 @@ namespace JobCandidates.Controllers
         public async Task<ActionResult<Candidate>> GetCandidateByName(string name)
         {
             var candidate = await dbContext.Candidates.Where(c => c.Name.Contains(name)).FirstOrDefaultAsync();
-            if (candidate is null)
+            try
             {
-                return NotFound("Candidate not exists");
+                if (candidate == null)
+                {
+                    return NotFound("Candiate not found");
+                }
+                return Ok(candidate);
             }
-            return candidate;
+            catch (ArgumentException ex) {
+
+                return BadRequest(ex.Message);
+            }
+
+
         }
 
         [HttpGet("{name, skill}")]
@@ -77,70 +119,105 @@ namespace JobCandidates.Controllers
                                 DateOfBirth = can.DateOfBirth,
                                 NameSkillCandidate = canjob.NameSkillCandidate
                             };
-
-            return Ok(candidate);
+            try
+            {
+                if (!candidate.Equals(name) && !candidate.Equals(skill))
+                {
+                    return NotFound("Candidate not found!");
+                }
+                return Ok(candidate);
+            }
+            catch (ArgumentException ex) {
+                return BadRequest(ex.Message);
+            }
         }
 
-        [HttpDelete]
-        [Route("{id:int}")]
-        public IActionResult DeleteCandidate(int id)
+        [HttpDelete("{id}")]
+       // [Route("{id:int}")]
+        public async Task<ActionResult> DeleteCandidate(int id, int idSkill)
         {
-            var candidate = dbContext.Candidates.Find(id);
-            var candidateSkill = dbContext.CandidatesSkill.Find(id);
+            var candidate = await dbContext.Candidates.FindAsync(id);
+            var candidateSkill = await dbContext.CandidatesSkill.FirstOrDefaultAsync(c => c.SkillId == idSkill);
 
-            if (candidate is null)
+            try
             {
-                return NotFound("Candidate not exists");
-            }
-
-            if (candidateSkill != null)
-            {
-                dbContext.CandidatesSkill.Remove(candidateSkill);
+                if (candidate is null)
+                {
+                    return NotFound("Candidate not exists");
+                }
+                if (candidateSkill != null) {
+                    dbContext.CandidatesSkill.Remove(candidateSkill);
+                    dbContext.SaveChanges();
+                    dbContext.Candidates.Remove(candidate);
+                }
+                
                 dbContext.SaveChanges();
+                return Ok(new { Message = "The skill removed successfully from candidate!" });
             }
-
-            dbContext.Candidates.Remove(candidate);
-            dbContext.SaveChanges();
-            return Ok();
+            catch (ArgumentException ex) { 
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpPost]
-        public IActionResult AddSkill(AddSkillDto addSkillDto)
+        public async Task<ActionResult<Skill>> AddSkill(AddSkillDto addSkillDto)
         {
-            var skill = new Skill()
+            Skill? skill = new ()
             {
                 SkillName = addSkillDto.SkillName
             };
 
-            dbContext.Skills.Add(skill);
-            dbContext.SaveChanges();
-            return Ok(skill);
+            try
+            {
+                if (skill is not null && !skill.SkillName.Equals("string"))
+                {
+                    await dbContext.Skills.AddAsync(skill);
+                    dbContext.SaveChanges();
+                    return Ok(new { Message = "Skill created successfully." });
+                }
+                else {
+                    return BadRequest("Skill name must be fieled");
+                }
+            }
+            catch (ArgumentException ex) { 
+                return BadRequest(ex.Message);
+            }
+
+            
         }
 
         [HttpPut]
         [Route("{id:int}")]
-        public IActionResult UpadateCandidateAndSkill(int id, UpdateCandidateSkillDto updateCandidateSkillDto)
+        public async Task<ActionResult<UpdateCandidateSkillDto>> UpadateCandidateAndSkill(int id, UpdateCandidateSkillDto updateCandidateSkillDto)
         {
-            var candidate = dbContext.Candidates.Find(id);
-            if (candidate == null)
+           var candidate = await dbContext.Candidates.FindAsync(id);
+           var candidateSkill = await dbContext.CandidatesSkill.FirstOrDefaultAsync(s => s.CandidateId.Equals(id));
+
+            try
             {
+                if (candidate is null || candidateSkill is null)
+                {
+                    return NotFound("Employee doesn't exists!");
+                }
+
+                if (candidateSkill is not null || candidate is not null)
+                {
+                    candidateSkill.NameSkillCandidate = updateCandidateSkillDto.NameSkillCandidate;
+                    candidateSkill.SkillId = updateCandidateSkillDto.SkillId;
+                    candidate.Name = updateCandidateSkillDto.Name;
+                    candidate.ContactNumber = updateCandidateSkillDto.ContactNumber;
+                    candidate.Email = updateCandidateSkillDto.Email;
+                    candidate.ContactNumber = updateCandidateSkillDto.ContactNumber;
+                    candidate.DateOfBirth = updateCandidateSkillDto.DateOfBirth;
+                    dbContext.SaveChanges();
+                    return Ok(new { Message = "Candidate data successfully updated." });
+                }
+
                 return NotFound("Employee doesn't exists!");
             }
-            var candidateSkill = dbContext.CandidatesSkill.Where(s => s.CandidateId.Equals(id)).ToList().First();
-            if(candidateSkill != null)
-            {
-                candidateSkill.NameSkillCandidate = updateCandidateSkillDto.NameSkillCandidate;
-                candidateSkill.SkillId = updateCandidateSkillDto.SkillId;
-                dbContext.SaveChanges();
+            catch (ArgumentException ex) { 
+                return BadRequest(ex.Message);
             }
-
-            candidate.Name = updateCandidateSkillDto.Name;
-            candidate.ContactNumber = updateCandidateSkillDto.ContactNumber;
-            candidate.Email = updateCandidateSkillDto.Email;
-            candidate.ContactNumber = updateCandidateSkillDto.ContactNumber;
-            candidate.DateOfBirth = updateCandidateSkillDto.DateOfBirth;
-            dbContext.SaveChanges();
-            return Ok(candidate);
         }
     }
 }
